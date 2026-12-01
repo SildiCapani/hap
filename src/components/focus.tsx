@@ -19,6 +19,7 @@ import { examKinds, hoursLabel, upcomingExams } from "@/lib/study";
 import { usePlanner } from "@/lib/store";
 import { tap } from "@/lib/notify";
 import { C, Chip, Shell, s, useToday } from "./planner-ui";
+import { TopicRating } from "./learnplan";
 
 const modes = [
   { label: "Pomodoro", focus: 25, rest: 5 },
@@ -131,13 +132,20 @@ function Dial({ fraction, size, running, color, children }: { fraction: number; 
 function FocusContent() {
   const { state, update } = usePlanner();
   const today = useToday();
-  const params = useLocalSearchParams<{ exam?: string }>();
+  const params = useLocalSearchParams<{ exam?: string; topic?: string; min?: string }>();
   const { width } = useWindowDimensions();
   const exams = upcomingExams(state, today);
   const active = state.activeFocus;
   const [examId, setExamId] = useState(active?.examId || params.exam || exams[0]?.exam.id || "");
-  const [mode, setMode] = useState(1);
-  const [minutes, setMinutes] = useState(modes[1].focus);
+  const [topicId, setTopicId] = useState(active?.topicId || params.topic || "");
+  const planned = Number(params.min);
+  const [mode, setMode] = useState(() => {
+    const i = modes.findIndex((m) => m.focus === planned);
+    return i >= 0 ? i : 1;
+  });
+  const [minutes, setMinutes] = useState(planned >= 5 && planned <= 180 ? planned : modes[1].focus);
+  const [ask, setAsk] = useState<{ examId: string; topicId: string } | null>(null);
+  const [rated, setRated] = useState("");
   const [burst, setBurst] = useState(0);
   const [reward, setReward] = useState("");
   const [now, setNow] = useState(() => Date.now());
@@ -154,7 +162,8 @@ function FocusContent() {
   const totalMs = active ? active.minutes * 60000 : rest ? rest.total : minutes * 60000;
   const fraction = active || rest ? 1 - leftMs / totalMs : 0;
   const exam = state.exams.find((e) => e.id === (active?.examId ?? examId));
-  const label = exam?.title || "Freies Lernen";
+  const topic = exam?.topics.find((t) => t.id === (active?.topicId ?? topicId));
+  const label = exam ? exam.title + (topic ? " · " + topic.title : "") : "Freies Lernen";
 
   // The store finishes the round; a full round recorded here means "celebrate".
   useEffect(() => {
@@ -162,7 +171,10 @@ function FocusContent() {
     previous.current = active;
     if (!before || active) return;
     const done = state.focus.find((f) => f.id === "focus-" + before.startedAt);
-    if (!done || done.minutes !== before.minutes) return;
+    if (!done) return;
+    // Worked on a topic of the study plan: ask how well it sits.
+    if (before.topicId) setAsk({ examId: before.examId, topicId: before.topicId });
+    if (done.minutes !== before.minutes) return;
     const ended = before;
     tap("success");
     setBurst((b) => b + 1);
@@ -185,10 +197,20 @@ function FocusContent() {
   function start() {
     tap("heavy");
     setRest(null);
+    setAsk(null);
+    setRated("");
     const t = Date.now();
     update((prev) => ({
       ...prev,
-      activeFocus: { examId: exam?.id || "", label, startedAt: t, endsAt: t + minutes * 60000, minutes, pausedLeft: null },
+      activeFocus: {
+        examId: exam?.id || "",
+        ...(exam && topic ? { topicId: topic.id } : {}),
+        label,
+        startedAt: t,
+        endsAt: t + minutes * 60000,
+        minutes,
+        pausedLeft: null,
+      },
     }));
   }
   function pause() {
@@ -227,7 +249,7 @@ function FocusContent() {
               {String(mm).padStart(2, "0")}:{String(ss).padStart(2, "0")}
             </Text>
             <Text numberOfLines={1} style={{ color: rest ? color : "#B8B6BE", fontSize: 15, fontWeight: "600", marginTop: 4, maxWidth: dial * 0.62, textAlign: "center" }}>
-              {rest ? "Kurz bewegen & trinken" : label}
+              {rest ? "Kurz bewegen & trinken" : topic?.title || label}
             </Text>
             {!active && !rest && (
               <View style={[s.row, { marginTop: 12 }]}>
@@ -274,6 +296,18 @@ function FocusContent() {
               ? "Gönn dir die Pause – danach geht’s mit frischem Kopf weiter."
               : "Jede Minute Fokus zählt für dein Lernziel."}
         </Text>
+        {ask && !active && (
+          <TopicRating
+            examId={ask.examId}
+            topicId={ask.topicId}
+            close={(message) => {
+              setAsk(null);
+              setRated(message);
+              if (message) setTopicId("");
+            }}
+          />
+        )}
+        {rated ? <Text style={[s.micro, { color: "#98C5A9", marginTop: 14, textAlign: "center" }]}>{rated}</Text> : null}
       </View>
       {!active && !rest && (
         <View style={{ gap: 10, marginTop: 30 }}>
@@ -293,11 +327,41 @@ function FocusContent() {
           </View>
           <Text style={[s.eyebrow, { marginTop: 10 }]}>FACH</Text>
           <View style={s.wrap}>
-            <Chip label="Freies Lernen" active={!examId} onPress={() => setExamId("")} />
+            <Chip
+              label="Freies Lernen"
+              active={!examId}
+              onPress={() => {
+                setExamId("");
+                setTopicId("");
+              }}
+            />
             {exams.map((x) => (
-              <Chip key={x.exam.id} label={x.exam.title} active={examId === x.exam.id} color={examKinds[x.exam.kind].color} onPress={() => setExamId(x.exam.id)} />
+              <Chip
+                key={x.exam.id}
+                label={x.exam.title}
+                active={examId === x.exam.id}
+                color={examKinds[x.exam.kind].color}
+                onPress={() => {
+                  setExamId(x.exam.id);
+                  setTopicId("");
+                }}
+              />
             ))}
           </View>
+          {exam && exam.topics.some((t) => !t.done) && (
+            <>
+              <Text style={[s.eyebrow, { marginTop: 10 }]}>THEMA</Text>
+              <View style={s.wrap}>
+                <Chip label="Ohne Thema" active={!topic} onPress={() => setTopicId("")} />
+                {exam.topics
+                  .filter((t) => !t.done || t.id === topicId)
+                  .slice(0, 16)
+                  .map((t) => (
+                    <Chip key={t.id} label={t.title} active={topic?.id === t.id} onPress={() => setTopicId(t.id)} />
+                  ))}
+              </View>
+            </>
+          )}
         </View>
       )}
       <View style={{ marginTop: 30 }}>

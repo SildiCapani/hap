@@ -42,6 +42,8 @@ import { usePlanner } from "@/lib/store";
 import { pickPhoto } from "@/lib/food";
 import { examKindFor, pickPdf, scanModules, type ModuleDraft } from "@/lib/modules";
 import { WeekPlanSheet } from "./week-plan";
+import { StudyPlanCard } from "./learnplan";
+import { planStudy } from "@/lib/learnplan";
 import { DateField, TimeField } from "./pickers";
 import { tap } from "@/lib/notify";
 import { Bar, Heatmap, TimePicture } from "./charts";
@@ -126,14 +128,17 @@ function ExamCard({ status, edit }: { status: ExamStatus; edit: (e: Exam) => voi
               accessibilityState={{ checked: t.done }}
               onPress={() => {
                 tap(t.done ? "light" : "success");
-                update((prev) => ({
-                  ...prev,
-                  exams: prev.exams.map((e) =>
-                    e.id === exam.id
-                      ? { ...e, topics: e.topics.map((x) => (x.id === t.id ? { ...x, done: !x.done } : x)) }
-                      : e,
-                  ),
-                }));
+                update((prev) => {
+                  const next = {
+                    ...prev,
+                    exams: prev.exams.map((e) =>
+                      e.id === exam.id
+                        ? { ...e, topics: e.topics.map((x) => (x.id === t.id ? { ...x, done: !x.done, ...(x.done ? { level: undefined } : { level: "ok" as const }) } : x)) }
+                        : e,
+                    ),
+                  };
+                  return exam.plan ? planStudy(next).state : next;
+                });
               }}
               style={[s.row, { paddingVertical: 5 }]}
             >
@@ -180,6 +185,7 @@ function ExamEditor({ exam, close }: { exam?: Exam; close: () => void }) {
     if (!Number.isFinite(h) || h < 0 || h > 500) return setError("Lernaufwand zwischen 0 und 500 Stunden.");
     const old = exam?.topics || [];
     const next: Exam = {
+      ...exam,
       id: exam?.id || newId("exam"),
       title: title.trim(),
       kind,
@@ -194,10 +200,10 @@ function ExamEditor({ exam, close }: { exam?: Exam; close: () => void }) {
         .map((t) => old.find((o) => o.title === t) || { id: newId("topic"), title: t, done: false }),
     };
     tap("success");
-    update((prev) => ({
-      ...prev,
-      exams: existing ? prev.exams.map((e) => (e.id === exam?.id ? next : e)) : [...prev.exams, next],
-    }));
+    update((prev) => {
+      const after = { ...prev, exams: existing ? prev.exams.map((e) => (e.id === exam?.id ? next : e)) : [...prev.exams, next] };
+      return next.plan ? planStudy(after).state : after;
+    });
     close();
   }
   return (
@@ -269,7 +275,10 @@ function ExamEditor({ exam, close }: { exam?: Exam; close: () => void }) {
           <Button
             danger
             onPress={() => {
-              update((prev) => ({ ...prev, exams: prev.exams.filter((e) => e.id !== exam.id) }));
+              update((prev) => {
+                const after = { ...prev, exams: prev.exams.filter((e) => e.id !== exam.id) };
+                return exam.plan ? planStudy(after).state : after;
+              });
               close();
             }}
           >
@@ -416,7 +425,8 @@ function ModuleImport({ close }: { close: () => void }) {
 function TodayPlan() {
   const { state, update } = usePlanner();
   const today = useToday();
-  const list = upcomingExams(state, today).filter((x) => x.left > 0 && x.days > 0);
+  // Exams with a study plan have their own blocks (Lernplan card).
+  const list = upcomingExams(state, today).filter((x) => x.left > 0 && x.days > 0 && !x.exam.plan);
   const now = new Date();
   const after = now.getHours() * 60 + now.getMinutes();
   if (!list.length) return null;
@@ -530,6 +540,7 @@ function StudyContent() {
       </View>
 
       <View style={{ gap: 22 }}>
+        <StudyPlanCard />
         <TodayPlan />
         <View>
           <View style={[s.sectionHeading, { marginBottom: 14 }]}>

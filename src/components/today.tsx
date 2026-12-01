@@ -53,6 +53,7 @@ import { DueTodos } from "./todos";
 import { WeekPlanCard } from "./week-plan";
 import { FocusCard } from "./coach";
 import { DeadlineCard } from "./deadlines";
+import { StudyTodayCard } from "./learnplan";
 import { Button, C, Pill, Sheet, Shell, TaskList, useToday, WeekStrip, s } from "./planner-ui";
 
 function Pulse({ color }: { color: string }) {
@@ -580,6 +581,7 @@ function TodayContent({ day, setSelected }: { day: string; setSelected: (d: stri
         <NowCard />
         <QuickActions />
         <WeekPlanCard />
+        <StudyTodayCard />
         <FocusCard />
         <DeadlineCard />
         <DueTodos />

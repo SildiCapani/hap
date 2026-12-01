@@ -34,7 +34,10 @@ export type Task = {
   lead?: number; // own reminder minutes (e.g. from an invitation), else the global setting
   source?: string; // "ics:<uid>" for imported invitations
   todoId?: string; // work block for a deadline to-do (see deadlines.ts)
+  study?: StudyBlock; // block of the study plan (see learnplan.ts)
 };
+export type StudyKind = "learn" | "recall" | "practice" | "mock" | "final";
+export type StudyBlock = { examId: string; topicId?: string; kind: StudyKind };
 export type Meal = {
   date: string;
   breakfast: string;
@@ -55,8 +58,21 @@ export type Exam = {
   date: string;
   time: string;
   hours: number;
-  topics: { id: string; title: string; done: boolean }[];
+  topics: Topic[];
   note: string;
+  plan?: boolean; // Hap places the study blocks into the calendar
+};
+// How well a topic sits after studying it: "ok" is done, "shaky" comes back
+// as a short recall, "no" is learned again.
+export type TopicLevel = "ok" | "shaky" | "no";
+export type Topic = {
+  id: string;
+  title: string;
+  done: boolean;
+  slides?: string; // e.g. "Teil 1 S. 1–30"
+  minutes?: number; // time to work through it once
+  level?: TopicLevel;
+  rated?: string; // date of the last rating
 };
 export type FocusSession = {
   id: string;
@@ -64,10 +80,12 @@ export type FocusSession = {
   start: string;
   minutes: number;
   examId: string;
+  topicId?: string;
   label: string;
 };
 export type ActiveFocus = {
   examId: string;
+  topicId?: string;
   label: string;
   startedAt: number;
   endsAt: number;
@@ -487,6 +505,7 @@ export function finishFocus(state: PlannerState, mins: number): PlannerState {
                 String(start.getMinutes()).padStart(2, "0"),
               minutes: mins,
               examId: active.examId,
+              ...(active.topicId ? { topicId: active.topicId } : {}),
               label: active.label,
             },
           ],

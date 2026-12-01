@@ -7,6 +7,7 @@ import {
 } from "./planner.ts";
 import { minutes } from "./rapla.ts";
 import { travelPlan } from "./transport.ts";
+import { workoutsFor } from "./training.ts";
 
 export const examKinds = {
   exam: { label: "Klausur", color: "#F07B83" },
@@ -79,9 +80,10 @@ export function upcomingExams(state: PlannerState, today: string) {
 }
 
 // The exam that needs attention today: most minutes still missing today.
+// Exams with a study plan are left out – their blocks are in the calendar.
 export function focusPick(state: PlannerState, today: string) {
   return upcomingExams(state, today)
-    .filter((s) => s.left > 0 && s.perDay - s.today > 0)
+    .filter((s) => s.left > 0 && s.perDay - s.today > 0 && !s.exam.plan)
     .sort((a, b) => b.perDay - b.today - (a.perDay - a.today) || a.days - b.days)[0];
 }
 
@@ -100,6 +102,8 @@ export function freeSlots(state: PlannerState, day: string, from = 8 * 60, to = 
     ...state.calEvents
       .filter((e) => e.date === day && !e.allDay)
       .map((e) => ({ start: minutes(e.start), end: minutes(e.end) })),
+    // Training slots are kept free, like everything else in the calendar.
+    ...workoutsFor(state, day).map((w) => ({ start: minutes(w.time), end: minutes(w.time) + w.duration })),
     // Time on the road is not free for studying either.
     ...travelPlan(state, day).map((l) => ({ start: l.depart, end: l.depart + l.minutes })),
   ].sort((a, b) => a.start - b.start);
